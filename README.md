@@ -27,6 +27,7 @@ A complete, runnable, and tested implementation of three RAG architectures — *
 17. [Troubleshooting and Technical Notes](#17-troubleshooting-and-technical-notes)
 18. [Package Versions](#18-package-versions)
 19. [Suggested Extensions](#19-suggested-extensions)
+20. [Author](#20-author)
 
 ---
 
@@ -945,3 +946,12 @@ Target Framework: `net11.0` | Language: C# `latest` | Nullable and ImplicitUsing
 ---
 
 **Summary:** this repository is a complete, runnable reference for the three RAG architectures in .NET — Classic RAG for grounded answers from documents, Graph RAG for relationship-driven answers, and Agentic RAG for complex workflows connected to live systems — together with a smart Router, server-side multi-tenant security, production middleware, automated evaluation, and a comprehensive test suite (including real Qdrant and Neo4j integration tests).
+
+---
+
+## 20. Author
+
+**Ahmad Saadat**
+
+- GitHub: [github.com/ahmadsaadatdev](https://github.com/ahmadsaadatdev)
+- LinkedIn: [linkedin.com/in/ahmadsaadatdev](https://www.linkedin.com/in/ahmadsaadatdev/)
