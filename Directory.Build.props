@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <!-- CA1848/CA1873: structured logging source-generator suggestions; CA1720: graph triples use the RDF term "Object". -->
+    <NoWarn>$(NoWarn);CA1848;CA1720;CA1873;CA2007</NoWarn>
+  </PropertyGroup>
+</Project>

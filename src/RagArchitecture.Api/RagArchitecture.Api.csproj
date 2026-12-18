@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>RagArchitecture.Api</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\RagArchitecture.Core\RagArchitecture.Core.csproj" />
+    <ProjectReference Include="..\RagArchitecture.Ai\RagArchitecture.Ai.csproj" />
+    <ProjectReference Include="..\RagArchitecture.Data\RagArchitecture.Data.csproj" />
+    <ProjectReference Include="..\RagArchitecture.ClassicRag\RagArchitecture.ClassicRag.csproj" />
+    <ProjectReference Include="..\RagArchitecture.GraphRag\RagArchitecture.GraphRag.csproj" />
+    <ProjectReference Include="..\RagArchitecture.AgenticRag\RagArchitecture.AgenticRag.csproj" />
+    <ProjectReference Include="..\RagArchitecture.Evaluation\RagArchitecture.Evaluation.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Exporter.Console" />
+  </ItemGroup>
+</Project>

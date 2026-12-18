@@ -1,0 +1,5 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>RagArchitecture.Core</RootNamespace>
+  </PropertyGroup>
+</Project>

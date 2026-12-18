@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RagArchitecture.Core/RagArchitecture.Core.csproj" />
+    <Project Path="src/RagArchitecture.Ai/RagArchitecture.Ai.csproj" />
+    <Project Path="src/RagArchitecture.Data/RagArchitecture.Data.csproj" />
+    <Project Path="src/RagArchitecture.ClassicRag/RagArchitecture.ClassicRag.csproj" />
+    <Project Path="src/RagArchitecture.GraphRag/RagArchitecture.GraphRag.csproj" />
+    <Project Path="src/RagArchitecture.AgenticRag/RagArchitecture.AgenticRag.csproj" />
+    <Project Path="src/RagArchitecture.Evaluation/RagArchitecture.Evaluation.csproj" />
+    <Project Path="src/RagArchitecture.Api/RagArchitecture.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RagArchitecture.Tests/RagArchitecture.Tests.csproj" />
+  </Folder>
+</Solution>

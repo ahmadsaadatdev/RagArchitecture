@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>RagArchitecture.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <NoWarn>$(NoWarn);CA1707</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\RagArchitecture.Core\RagArchitecture.Core.csproj" />
+    <ProjectReference Include="..\..\src\RagArchitecture.Ai\RagArchitecture.Ai.csproj" />
+    <ProjectReference Include="..\..\src\RagArchitecture.Data\RagArchitecture.Data.csproj" />
+    <ProjectReference Include="..\..\src\RagArchitecture.ClassicRag\RagArchitecture.ClassicRag.csproj" />
+    <ProjectReference Include="..\..\src\RagArchitecture.GraphRag\RagArchitecture.GraphRag.csproj" />
+    <ProjectReference Include="..\..\src\RagArchitecture.AgenticRag\RagArchitecture.AgenticRag.csproj" />
+    <ProjectReference Include="..\..\src\RagArchitecture.Evaluation\RagArchitecture.Evaluation.csproj" />
+    <ProjectReference Include="..\..\src\RagArchitecture.Api\RagArchitecture.Api.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>
