@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace RagArchitecture.Core.Tenancy;
 
 /// <summary>
@@ -48,10 +51,32 @@ public sealed class TenantRegistry : ITenantRegistry
             return null;
         }
 
-        return _options.Items.FirstOrDefault(t =>
-            !string.IsNullOrEmpty(t.ApiKey) &&
-            string.Equals(t.ApiKey, apiKey, StringComparison.Ordinal));
+        // Compare every configured key in constant time so response timing does not leak key prefixes
+        // (matching SecurityMiddleware's claim verification).
+        TenantDefinition? match = null;
+        foreach (var tenant in _options.Items)
+        {
+            if (string.IsNullOrEmpty(tenant.ApiKey))
+            {
+                continue;
+            }
+
+            if (FixedTimeEquals(tenant.ApiKey, apiKey) && match is null)
+            {
+                match = tenant;
+            }
+        }
+
+        return match;
     }
 
     public IReadOnlyList<TenantDefinition> GetAll() => _options.Items;
+
+    private static bool FixedTimeEquals(string expected, string provided)
+    {
+        var expectedBytes = Encoding.UTF8.GetBytes(expected);
+        var providedBytes = Encoding.UTF8.GetBytes(provided);
+        return expectedBytes.Length == providedBytes.Length &&
+               CryptographicOperations.FixedTimeEquals(expectedBytes, providedBytes);
+    }
 }

@@ -17,6 +17,17 @@ using RagArchitecture.GraphRag.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Fail fast outside Development/Testing when secrets are missing (they must come from
+// environment variables, User-Secrets or a secret manager, never from appsettings.json).
+StartupSecretValidator.Validate(builder.Configuration, builder.Environment);
+
+// Cap request bodies at the transport level (default 256 KB). Model-level limits are enforced in ApiValidation.
+var maxRequestBodyBytes = builder.Configuration.GetValue("Api:MaxRequestBodyBytes", 256 * 1024);
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = Math.Max(1024, maxRequestBodyBytes);
+});
+
 // ---------------------------------------------------------------------------
 // Data: SQLite operational database (Agentic RAG SQL plugin) + sample catalog
 // ---------------------------------------------------------------------------

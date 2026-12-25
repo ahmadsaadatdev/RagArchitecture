@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <RootNamespace>RagArchitecture.Api</RootNamespace>
+    <UserSecretsId>ragarchitecture-api-local</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\RagArchitecture.Core\RagArchitecture.Core.csproj" />

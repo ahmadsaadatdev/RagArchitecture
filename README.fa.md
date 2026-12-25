@@ -185,7 +185,7 @@ Agent Framework → Auto Tool Calling → SQL + Vector Plugins → Self-Verify �
 | **Evaluation** | پروژهٔ `RagArchitecture.Evaluation` با `Microsoft.Extensions.AI.Evaluation`، `.Quality` و `.Reporting`: شش Evaluator، گزارش HTML/JSON و ذخیره‌سازی نتایج روی دیسک. |
 | **Fallback و تاب‌آوری** | Retry با Backoff نمایی برای خطاهای گذرا، Cache توزیع‌شده، Timeout در Probe دیتابیس‌ها و Fallback به InMemory در توسعه. |
 | **قابلیت مشاهده** | OpenTelemetry Trace برای ASP.NET Core و Middlewareهای AI (با رعایت GenAI semantic conventions) و خروجی Console قابل تنظیم. |
-| **تست** | ۳۷ تست خودکار (Unit، Pipeline، Evaluation، API با `WebApplicationFactory`، و Integration واقعی Qdrant/Neo4j). |
+| **تست** | ۴۲ تست خودکار (Unit، Pipeline، Evaluation، API با `WebApplicationFactory`، و Integration واقعی Qdrant/Neo4j). |
 
 ---
 
@@ -283,8 +283,10 @@ dotnet run --project src\RagArchitecture.Api
 ```
 
 - آدرس API: `http://localhost:5088` (طبق `Properties/launchSettings.json`).
+- آدرس Swagger UI: `http://localhost:5088/swagger` (فقط در محیط Development؛ دکمهٔ Authorize برای `X-Api-Key` و `X-Admin-Key`).
 - تنظیمات پیش‌فرض `Storage:AllowInMemoryFallback=true` است؛ اگر Qdrant/Neo4j در دسترس نباشند، Probe با Timeout کوتاه انجام و سپس با ثبت Warning به InMemory سوییچ می‌شود.
 - Provider پیش‌فرض `Fake` است؛ بنابراین نیازی به API Key مدل زبانی نیست.
+- کلیدهای دموی محلی و رمز Neo4j فقط در `appsettings.Development.json` قرار دارند؛ `appsettings.json` هیچ Secret واقعی ندارد.
 
 ### ب) اجرای کامل با Qdrant و Neo4j واقعی
 
@@ -310,7 +312,7 @@ dotnet test RagArchitecture.slnx
 ```
 
 - برای اجرای تست‌های Integration واقعی، Qdrant و Neo4j باید بالا باشند. تست‌های Integration در صورت عدم دسترسی به سرویس، به‌صورت خودکار **Skip** می‌شوند (نه Fail).
-- نتیجهٔ اجرای این پروژه با هر دو سرویس فعال: **۳۷ تست موفق، ۰ خطا، ۰ Skip**.
+- نتیجهٔ اجرای این پروژه با هر دو سرویس فعال: **۴۲ تست موفق، ۰ خطا، ۰ Skip**.
 
 ### دربارهٔ `nuget.config`
 
@@ -348,7 +350,7 @@ dotnet test RagArchitecture.slnx
 | `QdrantApiKey` | `null` | در صورت فعال بودن Auth در Qdrant |
 | `CollectionName` | `rag_knowledge_chunks` | نام Collection برداری |
 | `GraphStore` | `Neo4j` | `Neo4j` یا `InMemory` |
-| `Neo4jUri` / `Neo4jUser` / `Neo4jPassword` / `Neo4jDatabase` | `bolt://localhost:7687` / `neo4j` / `rag-password` / `neo4j` | اتصال Neo4j |
+| `Neo4jUri` / `Neo4jUser` / `Neo4jPassword` / `Neo4jDatabase` | `bolt://localhost:7687` / `neo4j` / خالی در `appsettings.json` و `rag-password` در `appsettings.Development.json` / `neo4j` | اتصال Neo4j |
 | `AllowInMemoryFallback` | `true` | Fallback خودکار به InMemory در صورت عدم دسترسی (در تولید `false`) |
 | `ProbeTimeoutSeconds` | `2` | Timeout اتصال اولیه به Qdrant/Neo4j |
 
@@ -365,13 +367,14 @@ dotnet test RagArchitecture.slnx
 | بخش | کلیدها |
 |---|---|
 | `Evaluation` | `ReportsDirectory=App_Data/evaluation-reports`، `ExecutionName=rag-evaluation`، `EnableResponseCaching=false`، `Iterations=1` |
-| `Tenants:Items[]` | `TenantId`، `DisplayName`، `ApiKey` — در این نمونه `acme` با کلید `acme-demo-key` و `globex` با کلید `globex-demo-key` |
-| `Admin:ApiKey` | `rag-admin-key` (برای Endpointهای ادمین و Evaluation) |
+| `Tenants:Items[]` | `TenantId`، `DisplayName`، `ApiKey` — در `appsettings.json` مقدار `ApiKey` خالی است؛ کلیدهای دموی `acme` (`acme-demo-key`) و `globex` (`globex-demo-key`) فقط در `appsettings.Development.json` هستند |
+| `Admin:ApiKey` | در `appsettings.json` خالی و فقط در `appsettings.Development.json` برابر `rag-admin-key` (برای Endpointهای ادمین و Evaluation) |
+| `Api:MaxRequestBodyBytes` | `262144` (۲۵۶ کیلوبایت) — سقف بدنهٔ درخواست در Kestrel؛ بدنه‌های بزرگ‌تر `413` می‌گیرند |
 | `Startup:SeedOnStart` | `true` (ساخت/Seed دیتابیس SQLite، ایندکس برداری و گراف در Startup) |
 | `Observability:EnableConsoleExporter` | `true` در Production، `false` در `appsettings.Development.json` |
 | `ConnectionStrings:Operations` | خالی = `App_Data/operations.db` در ContentRoot؛ قابل بازنویسی با Connection String دلخواه |
 
-> **هشدار امنیتی:** کلیدهای نمونه (`acme-demo-key`، `globex-demo-key`، `rag-admin-key`، رمز Neo4j) صرفاً برای اجرای محلی هستند. در محیط واقعی آن‌ها را از طریق متغیرهای محیطی (مثل `Tenants__Items__0__ApiKey`، `Admin__ApiKey`، `AI__ApiKey`)، User-Secrets یا Secret Manager تزریق کنید.
+> **هشدار امنیتی و مدیریت Secretها:** در `appsettings.json` هیچ کلید یا رمز واقعی وجود ندارد (`Admin:ApiKey`، `Tenants:Items[*]:ApiKey` و `Storage:Neo4jPassword` خالی‌اند). کلیدهای دموی محلی (`acme-demo-key`، `globex-demo-key`، `rag-admin-key` و رمز Neo4j) فقط در `appsettings.Development.json` قرار دارند که با `dotnet run` (محیط Development) بارگذاری می‌شود و در Production بارگذاری نمی‌شود. در محیط‌های غیر از Development/Testing برنامه در Startup با خطای صریح متوقف می‌شود اگر `Admin:ApiKey`، `ApiKey` هر Tenant، `AI:ApiKey` (وقتی `AI:Provider=OpenAI`) یا `Storage:Neo4jPassword` (وقتی `Storage:GraphStore=Neo4j`) خالی باشد. برای محیط واقعی مقادیر را از طریق متغیرهای محیطی (مثل `Tenants__Items__0__ApiKey`، `Admin__ApiKey`، `AI__ApiKey`، `Storage__Neo4jPassword`)، User-Secrets در Development (`dotnet user-secrets --project src/RagArchitecture.Api set Admin:ApiKey "..."`؛ `UserSecretsId` در csproj تنظیم شده است) یا Secret Manager تزریق کنید.
 
 ---
 
@@ -381,7 +384,10 @@ dotnet test RagArchitecture.slnx
 
 | متد | مسیر | احراز هویت | توضیح |
 |---|---|---|---|
-| `GET` | `/health` | ندارد | وضعیت سرویس، Provider فعال و Backendهای برداری/گرافی |
+| `GET` | `/health` | ندارد | خلاصهٔ سلامت: Provider فعال، Backendهای برداری/گرافی، فهرست `warnings` و `status` برابر `ok` یا `degraded` (در صورت فعال بودن fallback حافظه‌ای) |
+| `GET` | `/health/live` | ندارد | Liveness probe بدون بررسی وابستگی‌ها (`{"status":"alive"}`) |
+| `GET` | `/health/ready` | ندارد | Readiness probe: اتصال SQLite و آماده بودن Vector/Graph store؛ در حالت fallback با `200` و `status: degraded` و در خطای واقعی با `503` پاسخ می‌دهد |
+| `GET` | `/swagger` | ندارد | Swagger UI (فقط در Development) با دکمهٔ Authorize برای `X-Api-Key` و `X-Admin-Key` |
 | `POST` | `/api/rag/ask` | `X-Api-Key` | Router: انتخاب خودکار معماری و پاسخ |
 | `POST` | `/api/rag/classic/ask` | `X-Api-Key` | اجرای مستقیم Classic RAG |
 | `POST` | `/api/rag/graph/ask` | `X-Api-Key` | اجرای مستقیم Graph RAG |
@@ -397,6 +403,8 @@ dotnet test RagArchitecture.slnx
 ```
 
 `topK` اختیاری است. مدل درخواست **هیچ فیلد `TenantId` ندارد**؛ اگر کلاینت فیلد اضافی `tenantId` بفرستد، نادیده گرفته می‌شود و Tenant از کلید API تعیین می‌شود.
+
+**محدودیت‌های ورودی:** `question` پس از Trim حداکثر ۲۰۰۰ کاراکتر و `topK` در صورت ارسال باید بین ۱ تا ۲۰ باشد؛ در غیر این صورت پاسخ `400` با `{"error":"..."}` برمی‌گردد. `executionName` در `/api/evaluation/run` فقط می‌تواند شامل حروف و ارقام ASCII، `-` و `_` (حداکثر ۸۰ کاراکتر) باشد و نام‌های دارای مسیر مانند `../` با `400` رد می‌شوند. حداکثر اندازهٔ بدنهٔ HTTP هم با `Api:MaxRequestBodyBytes` (پیش‌فرض ۲۶۲۱۴۴ بایت) محدود می‌شود و بدنه‌های بزرگ‌تر `413` می‌گیرند.
 
 **قالب پاسخ:**
 
@@ -451,10 +459,10 @@ curl.exe -X POST http://localhost:5088/api/evaluation/run -H "Content-Type: appl
 
 ```text
 GET /health (بدون Docker):
-{"status":"ok","aiProvider":"Fake","vectorStore":"Qdrant","graphStore":"Neo4j","vectorBackend":"InMemory","graphBackend":"InMemory"}
+{"status":"degraded","aiProvider":"Fake","vectorStore":"Qdrant","graphStore":"Neo4j","vectorBackend":"InMemory","graphBackend":"InMemory","warnings":["Vector store is configured as 'Qdrant' but the active backend is 'InMemory' (in-memory fallback: data is lost on restart).","Graph store is configured as 'Neo4j' but the active backend is 'InMemory' (in-memory fallback: data is lost on restart)."]}
 
 GET /health (با Docker):
-{"status":"ok","aiProvider":"Fake","vectorStore":"Qdrant","graphStore":"Neo4j","vectorBackend":"Qdrant","graphBackend":"Neo4j"}
+{"status":"ok","aiProvider":"Fake","vectorStore":"Qdrant","graphStore":"Neo4j","vectorBackend":"Qdrant","graphBackend":"Neo4j","warnings":[]}
 
 Router → Classic:
 "Based on the provided context: Acme Retail Premium Support responds to critical incidents within one hour [1]. ..."
@@ -566,7 +574,7 @@ LIMIT $fetchLimit
 2. **`SecurityMiddleware`**:
    - مسیرهای `/api/rag/**`: هدر `X-Api-Key` الزامی است؛ در صورت نامعتبر بودن → `401` با بدنهٔ JSON. پس از موفقیت، `ITenantContext.Resolve(tenant)` صدا زده می‌شود و هدر `X-Resolved-Tenant` در پاسخ قرار می‌گیرد.
    - مسیرهای `/api/admin/**` و `/api/evaluation/**`: هدر `X-Admin-Key` الزامی است و مقایسه با `Admin:ApiKey` به‌صورت **Constant-Time** (`CryptographicOperations.FixedTimeEquals` روی بایت‌ها) انجام می‌شود.
-   - `/health` و `/openapi/**` نیازی به کلید ندارند.
+   - `/health`، `/health/live`، `/health/ready` و `/openapi/**` نیازی به کلید ندارند.
 3. **مدل درخواست بدون Tenant**: `AskRequest` فقط `Question` و `TopK` دارد. حتی اگر کلاینت `tenantId` در JSON بفرستد، نادیده گرفته می‌شود.
 4. **اعمال فیلتر Tenant در همهٔ لایه‌ها**:
    - **Qdrant/VectorData**: `VectorSearchOptions.Filter = r => r.TenantId == tenantId`؛ حذف و شمارش نیز فیلترشده‌اند.
@@ -731,7 +739,7 @@ App_Data/evaluation-reports/
 | `UnitTests.cs` | Routing Heuristics، TextChunker (سند کوتاه، متن بلند با Overlap، متن خالی)، FakeEmbeddingGenerator (قطعی بودن، نرمال‌سازی، ترتیب معنایی)، Retry Chat/Embedding (خطای گذرا در برابر غیرگذرا)، ترکیب Middleware Builder |
 | `PipelineTests.cs` | Classic (پاسخ Grounded، Citations شماره‌دار، جداسازی Tenant)، Graph (Facts متصل، Citations گرافی، عدم نشت Fact بین Tenantها)، Agentic (Auto Tool Calling روی SQL + REST، Self-Verify، پلاگین Vector، رد پیش‌نویس نامعتبر توسط SelfVerifier، خاموش بودن Self-Verify)، Router (Classic/Graph/Agentic، Fallback در خطای LLM، قواعد Heuristic)، Provider Swap (خطای واضح نبود `AI:ApiKey` در حالت OpenAI، پیش‌فرض بودن Fake) |
 | `EvaluationTests.cs` | اجرای کامل ۷ سناریو، تطابق معماری‌ها، مقادیر شش معیار، تولید و اعتبارسنجی فایل‌های HTML/JSON، خواندن نتایج از `DiskBasedResultStore`، ثبت فراخوانی Judgeها |
-| `ApiTests.cs` | `WebApplicationFactory<Program>` با `RagApiFactory`: `/health`، احراز هویت 401، عدم پذیرش Tenant از Body، Router و Endpointهای مستقیم، جداسازی Tenant در سطح API، اعتبارسنجی ورودی، Endpointهای ادمین (Reindex همه/یک Tenant، Evaluation)، سند OpenAPI |
+| `ApiTests.cs` | `WebApplicationFactory<Program>` با `RagApiFactory`: `/health` و probeهای live/ready (شامل حالت degraded)، 401 auth، عدم پذیرش Tenant از Body، Router و Endpointهای مستقیم، جداسازی Tenant در API، محدودیت‌های طول سؤال/topK و نام executionName، Endpointهای ادمین (Reindex همه/یک Tenant، Evaluation)، سند OpenAPI |
 | `InfrastructureIntegrationTests.cs` | تست واقعی Qdrant (ذخیره/شمارش/جست‌وجوی embedding و فیلتر Tenant) و Neo4j (Cypher، شمارش Fact، جداسازی Tenant). در صورت عدم دسترسی سرویس، با Attributeهای `QdrantFact`/`Neo4jFact` به‌صورت خودکار Skip می‌شوند |
 | `Infrastructure/RagTestHost.cs` | ساخت ServiceProvider کامل برای تست‌ها با SQLite موقت، Fake Provider، Backendهای InMemory (یا قابل بازنویسی) و Seed خودکار |
 
@@ -757,7 +765,7 @@ $env:RAG_SKIP_INTEGRATION_TESTS = "1"; dotnet test RagArchitecture.slnx
 | `RAG_NEO4J_USER` / `RAG_NEO4J_PASSWORD` | `neo4j` / `rag-password` | اعتبارنامهٔ Neo4j |
 | `RAG_SKIP_INTEGRATION_TESTS` | خالی | مقدار `1` همهٔ تست‌های Integration را Skip می‌کند |
 
-**نتیجهٔ اجرای این پروژه:** با Qdrant و Neo4j فعال، **۳۷ از ۳۷ تست موفق** (شامل ۲ تست Integration واقعی)؛ بدون Docker، ۳۵ تست موفق و ۲ تست Skip.
+**نتیجهٔ اجرای این پروژه:** با Qdrant و Neo4j فعال، **۴۲ از ۴۲ تست موفق** (شامل ۲ تست Integration واقعی)؛ بدون Docker، ۴۰ تست موفق و ۲ تست Skip.
 
 ---
 

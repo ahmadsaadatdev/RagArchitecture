@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.AI.Evaluation;
@@ -82,6 +83,9 @@ public sealed record EvaluationRunSummary
 /// </summary>
 public sealed class RagEvaluationRunner
 {
+    /// <summary>Maximum accepted length for a caller-supplied execution name.</summary>
+    public const int MaxExecutionNameLength = 80;
+
     private static readonly string[] MetricOrder =
     [
         "Groundedness", "Relevance", "Retrieval", "Completeness", "Fluency", "Coherence"
@@ -104,10 +108,51 @@ public sealed class RagEvaluationRunner
         _logger = logger;
     }
 
+    /// <summary>
+    /// Execution names become report file names and disk-store directory names, so only a strict
+    /// allow-list of ASCII letters, digits, '-' and '_' is accepted (no path separators or dots).
+    /// </summary>
+    public static bool IsValidExecutionName([NotNullWhen(true)] string? executionName)
+    {
+        if (string.IsNullOrEmpty(executionName) ||
+            executionName.Length > MaxExecutionNameLength ||
+            !char.IsAsciiLetterOrDigit(executionName[0]))
+        {
+            return false;
+        }
+
+        foreach (var c in executionName)
+        {
+            if (!char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public async Task<EvaluationRunSummary> RunAsync(string? executionName = null, CancellationToken cancellationToken = default)
     {
         var executedAt = DateTimeOffset.UtcNow;
-        executionName ??= $"{_options.ExecutionName}-{executedAt:yyyyMMdd-HHmmss}";
+        string resolvedExecutionName;
+        if (string.IsNullOrWhiteSpace(executionName))
+        {
+            resolvedExecutionName = CreateDefaultExecutionName(_options.ExecutionName, executedAt);
+        }
+        else
+        {
+            resolvedExecutionName = executionName.Trim();
+            if (!IsValidExecutionName(resolvedExecutionName))
+            {
+                throw new ArgumentException(
+                    $"executionName may only contain ASCII letters, digits, '-' and '_' and must be at most {MaxExecutionNameLength} characters.",
+                    nameof(executionName));
+            }
+        }
+
+        executionName = resolvedExecutionName;
+
         var reportsRoot = Path.IsPathRooted(_options.ReportsDirectory)
             ? _options.ReportsDirectory
             : Path.GetFullPath(_options.ReportsDirectory);
@@ -232,10 +277,10 @@ public sealed class RagEvaluationRunner
             storedResults.Add(result);
         }
 
-        var reportDirectory = Path.Combine(reportsRoot, "reports");
+        var reportDirectory = Path.GetFullPath(Path.Combine(reportsRoot, "reports"));
         Directory.CreateDirectory(reportDirectory);
-        var htmlReportPath = Path.Combine(reportDirectory, $"{executionName}.html");
-        var jsonReportPath = Path.Combine(reportDirectory, $"{executionName}.json");
+        var htmlReportPath = Path.GetFullPath(Path.Combine(reportDirectory, $"{executionName}.html"));
+        var jsonReportPath = Path.GetFullPath(Path.Combine(reportDirectory, $"{executionName}.json"));
 
         await new HtmlReportWriter(htmlReportPath).WriteReportAsync(storedResults, cancellationToken).ConfigureAwait(false);
         await new JsonReportWriter(jsonReportPath).WriteReportAsync(storedResults, cancellationToken).ConfigureAwait(false);
@@ -275,6 +320,29 @@ public sealed class RagEvaluationRunner
             JsonReportPath = jsonReportPath,
             ResultsDirectory = reportsRoot
         };
+    }
+
+    private static string CreateDefaultExecutionName(string? configuredBaseName, DateTimeOffset executedAt)
+    {
+        var sanitized = new string((string.IsNullOrWhiteSpace(configuredBaseName) ? "rag-evaluation" : configuredBaseName)
+            .Trim()
+            .Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '-')
+            .ToArray())
+            .Trim('-', '_');
+        if (sanitized.Length == 0)
+        {
+            sanitized = "rag-evaluation";
+        }
+
+        // Suffix is "-yyyyMMdd-HHmmss" (16 chars); keep the combined name within MaxExecutionNameLength.
+        const int suffixLength = 16;
+        var maxBaseLength = MaxExecutionNameLength - suffixLength;
+        if (sanitized.Length > maxBaseLength)
+        {
+            sanitized = sanitized[..maxBaseLength].TrimEnd('-', '_');
+        }
+
+        return $"{sanitized}-{executedAt:yyyyMMdd-HHmmss}";
     }
 
     private static double? GetMetric(EvaluationResult result, string metricName)

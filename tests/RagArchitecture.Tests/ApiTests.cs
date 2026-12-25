@@ -33,6 +33,13 @@ public sealed class RagApiFactory : WebApplicationFactory<Program>
                 ["Storage:AllowInMemoryFallback"] = "true",
                 ["Evaluation:ReportsDirectory"] = Path.Combine(RootDirectory, "evaluation-reports"),
                 ["Evaluation:ExecutionName"] = "api-evaluation",
+                ["Tenants:Items:0:TenantId"] = "acme",
+                ["Tenants:Items:0:DisplayName"] = "Acme Retail",
+                ["Tenants:Items:0:ApiKey"] = "acme-demo-key",
+                ["Tenants:Items:1:TenantId"] = "globex",
+                ["Tenants:Items:1:DisplayName"] = "Globex Corp",
+                ["Tenants:Items:1:ApiKey"] = "globex-demo-key",
+                ["Admin:ApiKey"] = "rag-admin-key",
                 ["Observability:EnableConsoleExporter"] = "false",
                 ["Startup:SeedOnStart"] = "true",
                 ["Logging:LogLevel:Default"] = "Warning",
@@ -105,6 +112,68 @@ public sealed class ApiTests
         Assert.Equal("Fake", health.GetProperty("aiProvider").GetString());
         Assert.Equal("InMemory", health.GetProperty("vectorBackend").GetString());
         Assert.Equal("InMemory", health.GetProperty("graphBackend").GetString());
+    }
+
+    [Fact]
+    public async Task Health_live_and_ready_endpoints_report_ok_for_working_service()
+    {
+        await using var factory = new RagApiFactory();
+        using var client = factory.CreateClient();
+
+        var live = await client.GetFromJsonAsync<JsonElement>("/health/live");
+        Assert.Equal("alive", live.GetProperty("status").GetString());
+
+        var readyResponse = await client.GetAsync("/health/ready");
+        Assert.Equal(HttpStatusCode.OK, readyResponse.StatusCode);
+        var ready = await readyResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(ready.GetProperty("ready").GetBoolean());
+        Assert.Equal("ok", ready.GetProperty("status").GetString());
+        Assert.Equal("ok", ready.GetProperty("database").GetString());
+        Assert.Equal("Fake", ready.GetProperty("aiProvider").GetString());
+        Assert.Equal("InMemory", ready.GetProperty("vectorBackend").GetString());
+        Assert.Equal("InMemory", ready.GetProperty("graphBackend").GetString());
+        Assert.Equal(0, ready.GetProperty("warnings").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Health_reports_degraded_when_storage_falls_back_to_in_memory()
+    {
+        await using var baseFactory = new RagApiFactory();
+        using var factory = baseFactory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureAppConfiguration((_, configuration) =>
+            {
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Storage:VectorStore"] = "Qdrant",
+                    ["Storage:QdrantHost"] = "127.0.0.1",
+                    ["Storage:QdrantPort"] = "1",
+                    ["Storage:GraphStore"] = "Neo4j",
+                    ["Storage:Neo4jUri"] = "bolt://127.0.0.1:1",
+                    ["Storage:AllowInMemoryFallback"] = "true",
+                    ["Storage:ProbeTimeoutSeconds"] = "1",
+                    ["Logging:LogLevel:RagArchitecture.ClassicRag.Storage.VectorDataKnowledgeChunkStore"] = "Critical",
+                    ["Logging:LogLevel:RagArchitecture.GraphRag.Stores.Neo4jGraphStore"] = "Critical",
+                    ["Logging:LogLevel:RagArchitecture.Api.Startup.RagStartupSeeder"] = "Critical"
+                });
+            });
+        });
+        using var client = factory.CreateClient();
+
+        var health = await client.GetFromJsonAsync<JsonElement>("/health");
+        Assert.Equal("degraded", health.GetProperty("status").GetString());
+        Assert.Equal("Qdrant", health.GetProperty("vectorStore").GetString());
+        Assert.Equal("Neo4j", health.GetProperty("graphStore").GetString());
+        Assert.Equal("InMemory", health.GetProperty("vectorBackend").GetString());
+        Assert.Equal("InMemory", health.GetProperty("graphBackend").GetString());
+        Assert.True(health.GetProperty("warnings").GetArrayLength() >= 2);
+
+        var readyResponse = await client.GetAsync("/health/ready");
+        Assert.Equal(HttpStatusCode.OK, readyResponse.StatusCode);
+        var ready = await readyResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(ready.GetProperty("ready").GetBoolean());
+        Assert.Equal("degraded", ready.GetProperty("status").GetString());
+        Assert.True(ready.GetProperty("warnings").GetArrayLength() >= 2);
     }
 
     [Fact]
@@ -237,6 +306,66 @@ public sealed class ApiTests
 
         var response = await client.SendAsync(PostJson("/api/rag/ask", new { question = "   " }, apiKey: AcmeKey));
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Ask_endpoints_enforce_question_length_and_topK_limits()
+    {
+        await using var factory = new RagApiFactory();
+        using var client = factory.CreateClient();
+
+        var tooLong = await client.SendAsync(PostJson(
+            "/api/rag/ask",
+            new { question = new string('a', 2001) },
+            apiKey: AcmeKey));
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+        var tooLongBody = await tooLong.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("2000", tooLongBody.GetProperty("error").GetString(), StringComparison.Ordinal);
+
+        var directTooLong = await client.SendAsync(PostJson(
+            "/api/rag/classic/ask",
+            new { question = new string('a', 2001) },
+            apiKey: AcmeKey));
+        Assert.Equal(HttpStatusCode.BadRequest, directTooLong.StatusCode);
+
+        var zeroTopK = await client.SendAsync(PostJson(
+            "/api/rag/ask",
+            new { question = "How long are payment records retained?", topK = 0 },
+            apiKey: AcmeKey));
+        Assert.Equal(HttpStatusCode.BadRequest, zeroTopK.StatusCode);
+
+        var hugeTopK = await client.SendAsync(PostJson(
+            "/api/rag/agentic/ask",
+            new { question = "Track shipment for order 1002", topK = 21 },
+            apiKey: AcmeKey));
+        Assert.Equal(HttpStatusCode.BadRequest, hugeTopK.StatusCode);
+
+        var accepted = await client.SendAsync(PostJson(
+            "/api/rag/ask",
+            new { question = new string('a', 2000), topK = 20 },
+            apiKey: AcmeKey));
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+    }
+
+    [Fact]
+    public async Task Evaluation_rejects_unsafe_execution_names()
+    {
+        await using var factory = new RagApiFactory();
+        using var client = factory.CreateClient();
+
+        foreach (var name in new[] { "../escape", "nested/path", "nested\\path", "bad name", "..", "a.b" })
+        {
+            var response = await client.SendAsync(PostJson(
+                "/api/evaluation/run",
+                new { executionName = name },
+                adminKey: AdminKey));
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var payload = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Contains("executionName", payload.GetProperty("error").GetString(), StringComparison.Ordinal);
+        }
+
+        var reportsDirectory = Path.Combine(factory.RootDirectory, "evaluation-reports");
+        Assert.False(Directory.Exists(reportsDirectory), "Rejected execution names must not create report directories.");
     }
 
     [Fact]

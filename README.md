@@ -186,7 +186,7 @@ Agent Framework → Auto Tool Calling → SQL + Vector Plugins → Self-Verify �
 | **Evaluation** | `RagArchitecture.Evaluation` project built on `Microsoft.Extensions.AI.Evaluation`, `.Quality`, and `.Reporting`: six evaluators, HTML/JSON reports, and disk-based result storage. |
 | **Fallback & resilience** | Exponential-backoff retries for transient failures, distributed caching, database probe timeouts, and in-memory fallback in development. |
 | **Observability** | OpenTelemetry traces for ASP.NET Core and AI middleware (following GenAI semantic conventions) with a configurable console exporter. |
-| **Tests** | 37 automated tests (Unit, Pipeline, Evaluation, API via `WebApplicationFactory`, and real Qdrant/Neo4j integration tests). |
+| **Tests** | 42 automated tests (Unit, Pipeline, Evaluation, API via `WebApplicationFactory`, and real Qdrant/Neo4j integration tests). |
 
 ---
 
@@ -300,8 +300,10 @@ dotnet run --project src/RagArchitecture.Api
 ```
 
 - API URL: `http://localhost:5088` (from `Properties/launchSettings.json`).
+- Swagger UI: `http://localhost:5088/swagger` (Development only; click Authorize to enter `X-Api-Key` or `X-Admin-Key`).
 - Default `Storage:AllowInMemoryFallback=true`; if Qdrant/Neo4j are unreachable, a short-timeout probe runs and the app switches to InMemory with a warning in the logs.
 - Default provider is `Fake`, so no LLM API key is required.
+- Local demo keys and the Neo4j password live in `appsettings.Development.json`; `appsettings.json` itself contains no real secrets.
 
 ### B) Full Run with Real Qdrant and Neo4j
 
@@ -326,7 +328,7 @@ dotnet test RagArchitecture.slnx
 ```
 
 - Real integration tests require Qdrant and Neo4j to be running; when the services are unreachable they are automatically **skipped** (not failed).
-- With both services running, this repository passes **37/37 tests** (0 failed, 0 skipped).
+- With both services running, this repository passes **42/42 tests** (0 failed, 0 skipped).
 
 ### About `nuget.config`
 
@@ -364,7 +366,7 @@ File: `src/RagArchitecture.Api/appsettings.json`.
 | `QdrantApiKey` | `null` | For Qdrant instances with auth enabled |
 | `CollectionName` | `rag_knowledge_chunks` | Vector collection name |
 | `GraphStore` | `Neo4j` | `Neo4j` or `InMemory` |
-| `Neo4jUri` / `Neo4jUser` / `Neo4jPassword` / `Neo4jDatabase` | `bolt://localhost:7687` / `neo4j` / `rag-password` / `neo4j` | Neo4j connection |
+| `Neo4jUri` / `Neo4jUser` / `Neo4jPassword` / `Neo4jDatabase` | `bolt://localhost:7687` / `neo4j` / empty in `appsettings.json`, `rag-password` in `appsettings.Development.json` / `neo4j` | Neo4j connection |
 | `AllowInMemoryFallback` | `true` | Automatic fallback to InMemory when unreachable (set to `false` in production) |
 | `ProbeTimeoutSeconds` | `2` | Initial connection probe timeout for Qdrant/Neo4j |
 
@@ -381,13 +383,14 @@ File: `src/RagArchitecture.Api/appsettings.json`.
 | Section | Keys |
 |---|---|
 | `Evaluation` | `ReportsDirectory=App_Data/evaluation-reports`, `ExecutionName=rag-evaluation`, `EnableResponseCaching=false`, `Iterations=1` |
-| `Tenants:Items[]` | `TenantId`, `DisplayName`, `ApiKey` — in this sample: `acme` with `acme-demo-key` and `globex` with `globex-demo-key` |
-| `Admin:ApiKey` | `rag-admin-key` (for admin and evaluation endpoints) |
+| `Tenants:Items[]` | `TenantId`, `DisplayName`, `ApiKey` — `ApiKey` is empty in `appsettings.json`; the demo keys for `acme` (`acme-demo-key`) and `globex` (`globex-demo-key`) live only in `appsettings.Development.json` |
+| `Admin:ApiKey` | Empty in `appsettings.json`; `rag-admin-key` only in `appsettings.Development.json` (for admin and evaluation endpoints) |
+| `Api:MaxRequestBodyBytes` | `262144` (256 KB) — Kestrel request-body limit; larger bodies receive `413` |
 | `Startup:SeedOnStart` | `true` (creates/seeds SQLite and indexes vectors and graph on startup) |
 | `Observability:EnableConsoleExporter` | `true` in Production, `false` in `appsettings.Development.json` |
 | `ConnectionStrings:Operations` | Empty = `App_Data/operations.db` under ContentRoot; can be overridden with any connection string |
 
-> **Security warning:** the sample keys (`acme-demo-key`, `globex-demo-key`, `rag-admin-key`, and the Neo4j password) are for local demos only. In real environments inject them via environment variables (e.g. `Tenants__Items__0__ApiKey`, `Admin__ApiKey`, `AI__ApiKey`), User-Secrets, or a secret manager.
+> **Security & secrets:** `appsettings.json` intentionally contains no real secrets: `Admin:ApiKey`, every `Tenants:Items[*]:ApiKey` and `Storage:Neo4jPassword` are empty. The local demo values (`acme-demo-key`, `globex-demo-key`, `rag-admin-key`, Neo4j `rag-password`) live only in `appsettings.Development.json`, which is loaded by `dotnet run` (Development profile) and is not loaded in Production. Outside Development/Testing, startup fails fast with an explicit error if `Admin:ApiKey`, any tenant `ApiKey`, `AI:ApiKey` (when `AI:Provider=OpenAI`), or `Storage:Neo4jPassword` (when `Storage:GraphStore=Neo4j`) is missing. Supply real values via environment variables (e.g. `Tenants__Items__0__ApiKey`, `Admin__ApiKey`, `AI__ApiKey`, `Storage__Neo4jPassword`), User-Secrets in Development (`dotnet user-secrets --project src/RagArchitecture.Api set Admin:ApiKey "..."`; `UserSecretsId` is configured in the API csproj), or a secret manager.
 
 ---
 
@@ -397,7 +400,10 @@ File: `src/RagArchitecture.Api/appsettings.json`.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/health` | None | Service status, active AI provider, and vector/graph backends |
+| `GET` | `/health` | None | Health summary: active AI provider, vector/graph backends, `warnings`, and `status` (`ok` or `degraded` when in-memory fallback is active) |
+| `GET` | `/health/live` | None | Liveness probe with no dependency checks (`{"status":"alive"}`) |
+| `GET` | `/health/ready` | None | Readiness probe: checks SQLite and vector/graph store initialization; returns `200` with `status: degraded` when fallback is active and `503` on real failures |
+| `GET` | `/swagger` | None | Swagger UI (Development only) with an Authorize button for `X-Api-Key` and `X-Admin-Key` |
 | `POST` | `/api/rag/ask` | `X-Api-Key` | Router: automatically selects the architecture and answers |
 | `POST` | `/api/rag/classic/ask` | `X-Api-Key` | Runs Classic RAG directly |
 | `POST` | `/api/rag/graph/ask` | `X-Api-Key` | Runs Graph RAG directly |
@@ -413,6 +419,8 @@ File: `src/RagArchitecture.Api/appsettings.json`.
 ```
 
 `topK` is optional. The request model has **no `TenantId` field**; if a client sends an extra `tenantId` property, it is ignored and the tenant is always derived from the API key.
+
+**Input limits:** `question` (after trimming) is limited to 2000 characters and `topK`, when supplied, must be between 1 and 20; violations return `400` with `{"error":"..."}`. The evaluation endpoint accepts `executionName` only with ASCII letters, digits, `-` and `_` (max 80 characters), so report paths cannot escape the reports directory; unsafe names return `400`. Kestrel also limits request bodies to `Api:MaxRequestBodyBytes` (256 KB by default; larger bodies receive `413`).
 
 **Response shape:**
 
@@ -498,10 +506,10 @@ curl -X POST http://localhost:5088/api/evaluation/run \
 
 ```text
 GET /health (without Docker):
-{"status":"ok","aiProvider":"Fake","vectorStore":"Qdrant","graphStore":"Neo4j","vectorBackend":"InMemory","graphBackend":"InMemory"}
+{"status":"degraded","aiProvider":"Fake","vectorStore":"Qdrant","graphStore":"Neo4j","vectorBackend":"InMemory","graphBackend":"InMemory","warnings":["Vector store is configured as 'Qdrant' but the active backend is 'InMemory' (in-memory fallback: data is lost on restart).","Graph store is configured as 'Neo4j' but the active backend is 'InMemory' (in-memory fallback: data is lost on restart)."]}
 
 GET /health (with Docker):
-{"status":"ok","aiProvider":"Fake","vectorStore":"Qdrant","graphStore":"Neo4j","vectorBackend":"Qdrant","graphBackend":"Neo4j"}
+{"status":"ok","aiProvider":"Fake","vectorStore":"Qdrant","graphStore":"Neo4j","vectorBackend":"Qdrant","graphBackend":"Neo4j","warnings":[]}
 
 Router → Classic:
 "Based on the provided context: Acme Retail Premium Support responds to critical incidents within one hour [1]. Acme Retail Premium Support operates in the EU region [1]."
@@ -613,7 +621,7 @@ LIMIT $fetchLimit
 2. **`SecurityMiddleware`**:
    - `/api/rag/**` requires `X-Api-Key`; an invalid key returns `401` with a JSON body. On success, `ITenantContext.Resolve(tenant)` is called and the response includes `X-Resolved-Tenant`.
    - `/api/admin/**` and `/api/evaluation/**` require `X-Admin-Key`, compared against `Admin:ApiKey` in **constant time** (`CryptographicOperations.FixedTimeEquals` over bytes).
-   - `/health` and `/openapi/**` require no key.
+   - `/health`, `/health/live`, `/health/ready` and `/openapi/**` require no key.
 3. **Request model has no tenant**: `AskRequest` only has `Question` and `TopK`. Even if a client sends `tenantId` in the JSON body, it is ignored.
 4. **Tenant filtering is enforced in every layer**:
    - **Qdrant/VectorData**: `VectorSearchOptions.Filter = r => r.TenantId == tenantId`; deletion and counting are filtered too.
@@ -775,7 +783,7 @@ Test project: `tests/RagArchitecture.Tests` (xUnit 2.9.3, `Microsoft.NET.Test.Sd
 | `UnitTests.cs` | Routing heuristics, TextChunker (short doc, long text with overlap, empty text), FakeEmbeddingGenerator (determinism, normalization, semantic ordering), chat/embedding retry (transient vs. non-transient errors), middleware builder composition |
 | `PipelineTests.cs` | Classic (grounded answer, numbered citations, tenant isolation), Graph (connected facts, graph citations, no cross-tenant fact leakage), Agentic (auto tool calling over SQL + REST, self-verification, vector plugin, self-verifier rejecting an unsupported draft, self-verification disabled), Router (Classic/Graph/Agentic, fallback on LLM error, heuristic rules), provider swap (clear `AI:ApiKey` error for OpenAI mode, Fake as default) |
 | `EvaluationTests.cs` | Full run of all 7 scenarios, architecture matches, values for all six metrics, HTML/JSON report generation and validation, reading results back from `DiskBasedResultStore`, judge invocation tracking |
-| `ApiTests.cs` | `WebApplicationFactory<Program>` with `RagApiFactory`: `/health`, 401 auth behavior, ignoring tenant from the body, Router and direct endpoints, tenant isolation at the API level, input validation, admin endpoints (re-index all/one tenant, evaluation), OpenAPI document |
+| `ApiTests.cs` | `WebApplicationFactory<Program>` with `RagApiFactory`: `/health` and live/ready probes (including degraded mode), 401 auth behavior, ignoring tenant from the body, Router and direct endpoints, tenant isolation at the API level, question/topK limits and unsafe execution names, admin endpoints (re-index all/one tenant, evaluation), OpenAPI document |
 | `InfrastructureIntegrationTests.cs` | Real Qdrant (embedding storage/count/search with tenant filtering) and Neo4j (Cypher, fact count, tenant isolation). Automatically skipped via `QdrantFact`/`Neo4jFact` attributes when the services are unreachable |
 | `Infrastructure/RagTestHost.cs` | Builds a full service provider for tests with temporary SQLite, fake provider, in-memory backends (or overrideable), and automatic seeding |
 
@@ -801,7 +809,7 @@ RAG_SKIP_INTEGRATION_TESTS=1 dotnet test RagArchitecture.slnx
 | `RAG_NEO4J_USER` / `RAG_NEO4J_PASSWORD` | `neo4j` / `rag-password` | Neo4j credentials |
 | `RAG_SKIP_INTEGRATION_TESTS` | unset | Set to `1` to skip every integration test |
 
-**Result for this repository:** with Qdrant and Neo4j running, **37 of 37 tests pass** (including the 2 real integration tests); without Docker, 35 pass and 2 are skipped.
+**Result for this repository:** with Qdrant and Neo4j running, **42 of 42 tests pass** (including the 2 real integration tests); without Docker, 40 pass and 2 are skipped.
 
 ---
 

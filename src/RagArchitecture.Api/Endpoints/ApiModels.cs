@@ -1,14 +1,29 @@
+using System.ComponentModel.DataAnnotations;
 using RagArchitecture.Core.Architecture;
 using RagArchitecture.Core.Contracts;
 using RagArchitecture.Core.Models;
 
 namespace RagArchitecture.Api.Endpoints;
 
+/// <summary>Public input limits enforced by <see cref="ApiValidation"/> and documented in OpenAPI.</summary>
+public static class ApiLimits
+{
+    public const int MaxQuestionLength = 2000;
+
+    public const int MinTopK = 1;
+
+    public const int MaxTopK = 20;
+
+    public const int MaxExecutionNameLength = 80;
+}
+
 /// <summary>
 /// Request for a RAG question. Intentionally contains NO TenantId: tenancy is derived
 /// server-side from the X-Api-Key header by the security middleware.
 /// </summary>
-public sealed record AskRequest(string? Question, int? TopK = null);
+public sealed record AskRequest(
+    [property: StringLength(ApiLimits.MaxQuestionLength)] string? Question,
+    [property: Range(ApiLimits.MinTopK, ApiLimits.MaxTopK)] int? TopK = null);
 
 public sealed record RouteInfoDto(string Selected, double Confidence, string Reasoning, string Strategy);
 
@@ -36,9 +51,30 @@ public sealed record TenantReindexResult(string TenantId, int DocumentCount, int
 
 public sealed record ReindexResponse(IReadOnlyList<TenantReindexResult> Tenants, string VectorBackend, string GraphBackend);
 
-public sealed record EvaluationRunRequest(string? ExecutionName = null);
+public sealed record EvaluationRunRequest(
+    [property: StringLength(ApiLimits.MaxExecutionNameLength)] string? ExecutionName = null);
 
-public sealed record HealthResponse(string Status, string AiProvider, string VectorStore, string GraphStore, string VectorBackend, string GraphBackend);
+public sealed record HealthResponse(
+    string Status,
+    string AiProvider,
+    string VectorStore,
+    string GraphStore,
+    string VectorBackend,
+    string GraphBackend,
+    IReadOnlyList<string> Warnings);
+
+public sealed record LivenessResponse(string Status);
+
+public sealed record ReadinessResponse(
+    bool Ready,
+    string Status,
+    string Database,
+    string AiProvider,
+    string VectorStore,
+    string GraphStore,
+    string VectorBackend,
+    string GraphBackend,
+    IReadOnlyList<string> Warnings);
 
 public static class ApiModelMapper
 {

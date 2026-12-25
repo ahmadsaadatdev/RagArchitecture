@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using RagArchitecture.AgenticRag.Options;
 using RagArchitecture.Ai.Options;
@@ -7,6 +8,7 @@ using RagArchitecture.Core.Contracts;
 using RagArchitecture.Core.Models;
 using RagArchitecture.Core.Options;
 using RagArchitecture.Core.Tenancy;
+using RagArchitecture.Data;
 using RagArchitecture.Evaluation.Reporting;
 using RagArchitecture.GraphRag.Stores;
 
@@ -20,9 +22,9 @@ public static class RagEndpoints
 
         rag.MapPost("/ask", async (AskRequest request, IRagRouter router, CancellationToken cancellationToken) =>
         {
-            if (string.IsNullOrWhiteSpace(request.Question))
+            if (ApiValidation.ValidateAsk(request) is { } error)
             {
-                return Results.BadRequest(new { error = "Question is required." });
+                return Results.BadRequest(new { error });
             }
 
             var answer = await router
@@ -96,7 +98,15 @@ public static class RagEndpoints
             RagEvaluationRunner runner,
             CancellationToken cancellationToken) =>
         {
-            var summary = await runner.RunAsync(request?.ExecutionName, cancellationToken).ConfigureAwait(false);
+            var executionName = string.IsNullOrWhiteSpace(request?.ExecutionName)
+                ? null
+                : request.ExecutionName.Trim();
+            if (ApiValidation.ValidateExecutionName(executionName) is { } error)
+            {
+                return Results.BadRequest(new { error });
+            }
+
+            var summary = await runner.RunAsync(executionName, cancellationToken).ConfigureAwait(false);
             return Results.Ok(summary);
         })
         .WithTags("Evaluation")
@@ -110,19 +120,120 @@ public static class RagEndpoints
             IOptions<AiOptions> aiOptions) =>
         {
             var storage = configuration.GetSection(StorageOptions.SectionName);
+            var (status, warnings) = EvaluateStorageHealth(configuration, chunkStore, graphStore);
             return Results.Ok(new HealthResponse(
-                Status: "ok",
+                Status: status,
                 AiProvider: aiOptions.Value.Provider,
                 VectorStore: storage["VectorStore"] ?? "Qdrant",
                 GraphStore: storage["GraphStore"] ?? "Neo4j",
                 VectorBackend: chunkStore.Backend,
-                GraphBackend: graphStore.Backend));
+                GraphBackend: graphStore.Backend,
+                Warnings: warnings));
         })
         .WithTags("Health")
-        .WithName("Health");
+        .WithName("Health")
+        .WithSummary("Health summary: 'degraded' when an in-memory fallback backend is active.");
+
+        app.MapGet("/health/live", () => Results.Ok(new LivenessResponse("alive")))
+            .WithTags("Health")
+            .WithName("HealthLive")
+            .WithSummary("Liveness probe (no dependency checks).");
+
+        app.MapGet("/health/ready", async (
+            OperationsDbContext db,
+            IConfiguration configuration,
+            IKnowledgeChunkStore chunkStore,
+            IGraphStore graphStore,
+            IOptions<AiOptions> aiOptions,
+            CancellationToken cancellationToken) =>
+        {
+            var databaseOk = true;
+            try
+            {
+                databaseOk = await db.Database.CanConnectAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                databaseOk = false;
+            }
+
+            var storesReady = true;
+            try
+            {
+                await chunkStore.EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
+                await graphStore.EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                storesReady = false;
+            }
+
+            var (storageStatus, storageWarnings) = EvaluateStorageHealth(configuration, chunkStore, graphStore);
+            var warnings = new List<string>(storageWarnings);
+            if (!databaseOk)
+            {
+                warnings.Add("Operational database is not reachable.");
+            }
+
+            if (!storesReady)
+            {
+                warnings.Add("Vector or graph store failed to initialize.");
+            }
+
+            var ready = databaseOk && storesReady;
+            var storage = configuration.GetSection(StorageOptions.SectionName);
+            var response = new ReadinessResponse(
+                Ready: ready,
+                Status: ready ? storageStatus : "unhealthy",
+                Database: databaseOk ? "ok" : "unavailable",
+                AiProvider: aiOptions.Value.Provider,
+                VectorStore: storage["VectorStore"] ?? "Qdrant",
+                GraphStore: storage["GraphStore"] ?? "Neo4j",
+                VectorBackend: chunkStore.Backend,
+                GraphBackend: graphStore.Backend,
+                Warnings: warnings);
+
+            return Results.Json(response, statusCode: ready ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable);
+        })
+        .WithTags("Health")
+        .WithName("HealthReady")
+        .WithSummary("Readiness probe: checks SQLite, vector and graph stores; 'degraded' when fallback storage is active.");
 
         return app;
     }
+
+    private static (string Status, IReadOnlyList<string> Warnings) EvaluateStorageHealth(
+        IConfiguration configuration,
+        IKnowledgeChunkStore chunkStore,
+        IGraphStore graphStore)
+    {
+        var storage = configuration.GetSection(StorageOptions.SectionName);
+        var configuredVector = storage["VectorStore"] ?? "Qdrant";
+        var configuredGraph = storage["GraphStore"] ?? "Neo4j";
+        var warnings = new List<string>();
+
+        if (IsFallbackOrUninitialized(configuredVector, chunkStore.Backend))
+        {
+            warnings.Add(DescribeBackend("Vector store", configuredVector, chunkStore.Backend));
+        }
+
+        if (IsFallbackOrUninitialized(configuredGraph, graphStore.Backend))
+        {
+            warnings.Add(DescribeBackend("Graph store", configuredGraph, graphStore.Backend));
+        }
+
+        return (warnings.Count == 0 ? "ok" : "degraded", warnings);
+    }
+
+    private static bool IsFallbackOrUninitialized(string configured, string active) =>
+        string.Equals(active, "Uninitialized", StringComparison.OrdinalIgnoreCase) ||
+        (!string.Equals(configured, "InMemory", StringComparison.OrdinalIgnoreCase) &&
+         !string.Equals(active, configured, StringComparison.OrdinalIgnoreCase));
+
+    private static string DescribeBackend(string label, string configured, string active) =>
+        string.Equals(active, "Uninitialized", StringComparison.OrdinalIgnoreCase)
+            ? $"{label} is configured as '{configured}' and is not initialized yet."
+            : $"{label} is configured as '{configured}' but the active backend is '{active}' (in-memory fallback: data is lost on restart).";
 
     private static async Task<IResult> ExecutePipelineAsync(
         AskRequest request,
@@ -130,9 +241,9 @@ public static class RagEndpoints
         IEnumerable<IRagPipeline> pipelines,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.Question))
+        if (ApiValidation.ValidateAsk(request) is { } error)
         {
-            return Results.BadRequest(new { error = "Question is required." });
+            return Results.BadRequest(new { error });
         }
 
         var pipeline = ApiModelMapper.FindPipeline(pipelines, architecture);

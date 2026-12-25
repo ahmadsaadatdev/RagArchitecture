@@ -11,6 +11,21 @@ namespace RagArchitecture.Tests;
 public sealed class EvaluationTests
 {
     [Fact]
+    public async Task Evaluation_runner_rejects_unsafe_execution_names_before_writing_reports()
+    {
+        var reportsRoot = Path.Combine(Path.GetTempPath(), "rag-tests-reports", Guid.NewGuid().ToString("N"));
+        await using var host = await RagTestHost.CreateAsync(new Dictionary<string, string?>
+        {
+            ["Evaluation:ReportsDirectory"] = reportsRoot
+        });
+
+        var runner = host.Services.GetRequiredService<RagEvaluationRunner>();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => runner.RunAsync("../escape"));
+        Assert.False(Directory.Exists(reportsRoot), "Rejected execution names must not create report directories.");
+    }
+
+    [Fact]
     public async Task Evaluation_runner_executes_all_scenarios_scores_them_and_writes_html_and_json_reports()
     {
         var reportsRoot = Path.Combine(Path.GetTempPath(), "rag-tests-reports", Guid.NewGuid().ToString("N"));
