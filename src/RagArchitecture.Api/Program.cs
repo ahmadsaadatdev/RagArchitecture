@@ -83,13 +83,28 @@ builder.Services.AddOpenTelemetry().WithTracing(tracing =>
     }
 });
 
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer<ApiKeySecurityDocumentTransformer>();
+    options.AddOperationTransformer<ApiKeySecurityOperationTransformer>();
+});
 builder.Services.AddProblemDetails();
 
 var app = builder.Build();
 
 app.UseExceptionHandler();
 app.UseMiddleware<SecurityMiddleware>();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwaggerUI(options =>
+    {
+        options.SwaggerEndpoint("/openapi/v1.json", "RagArchitecture API v1");
+        options.RoutePrefix = "swagger";
+        options.DocumentTitle = "RagArchitecture API | Swagger UI";
+    });
+    app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
+}
 
 app.MapOpenApi();
 app.MapRagEndpoints();

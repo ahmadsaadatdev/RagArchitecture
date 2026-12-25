@@ -17,3 +17,5 @@ TestResults/
 ## Environment / secrets
 .env
 appsettings.Local.json
+/Project-Analysis-FA.pdf
+/.gitignore
